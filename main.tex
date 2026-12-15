@@ -1,0 +1,376 @@
+\documentclass[11pt,a4paper]{article}
+
+% \usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{geometry}
+
+\usepackage[varg]{txfonts}   % Web of Conferences font
+\usepackage{float}
+\usepackage{tikz}
+\usepackage{etoolbox}
+\usepackage[justification=centering]{caption}
+
+\usepackage{algorithmicx}
+\usetikzlibrary{positioning, shapes, arrows.meta, chains, fit}
+
+\title{Deep Q-Learning for Flappy Bird}
+\author{Cotea Carla}
+
+\date{}
+
+\begin{document}
+    \maketitle
+
+\begin{abstract}
+        This paper presents the implementation of a Deep Q-Network (DQN) agent capable of learning to play the Flappy Bird video game using only raw pixel input. By leveraging Convolutional Neural Networks (CNNs) for visual feature extraction and an optimized reward system, the agent learns to navigate obstacles without prior knowledge of the game mechanics. We discuss the preprocessing techniques, network architecture, and hyperparameter tuning required to achieve stable performance.
+    \end{abstract}
+  
+    \section{Introduction}
+      
+        Reinforcement Learning (RL) has demonstrated remarkable success in training autonomous agents to solve complex tasks directly from high-dimensional sensory input. In this project, we apply Deep Q-Learning (DQN) to train an agent to play Flappy Bird. Unlike traditional methods that might rely on extracting internal game state variables (such as pipe coordinates), our approach utilizes raw image frames as the sole input, mimicking how a human player perceives the game.
+
+        The primary objective is to develop a stable agent that maximizes its score by learning an optimal policy for flapping or staying idle. This report details the environment setup, the neural network architecture designed to process temporal visual data, and the training strategies employed to ensure convergence and high scores.
+
+
+    \section{Environment}
+        There are multiple commercially available environments that would fit our application. In our implementation, however, we chose a fork made by Alex Mitreanu based on the official Gymnasium repository. This fork adds multiple quality-of-life features, such as background removal and reward parametrization, among others.
+
+        Our environment configuration uses a black background and no LIDAR, using the reward system presented in \autoref{tab:reward_system}. Note that our implementation works directly on images provided by the environment, without using any other helper functionalities provided.
+
+        \begin{table}[h]
+            \centering
+            \begin{tabular}{l|r}
+                \textbf{Parameter}      & \textbf{Value} \\ \hline
+                \texttt{passed pipe}    & +1.0 \\
+                \texttt{staying alive}  & +0.1 \\
+                \texttt{outside screen} & -0.5 \\ 
+                \texttt{dying}          & -1.0 \\
+            \end{tabular}
+            \caption{Reward system}
+            \label{tab:reward_system}
+        \end{table}
+
+    \section{Architecture}
+
+        In this section, we explore the architectural choices made to complete the implementation of this project.
+
+        \subsection{Pre-processing}
+        \label{sec:pre_proc}
+        Before feeding the image provided by the environment to our agent, several pre-processing steps are performed to improve performance:
+      
+        \begin{enumerate}
+            \item \textbf{Crop} -- In order to avoid training the agent on how the ground moves, bottom pixels are cropped out.
+            \item \textbf{Resize} -- For faster convergence, the image gets resized ($W \times H \rightarrow w \times h$).
+            \item \textbf{Grayscale} -- To avoid learning a certain behavior based on colors, we encourage the agent to learn based on objects.
+            \item \textbf{Normalization} -- Exploding values for weights and biases are avoided using this step. For each pixel $x \in [0, 255] \cap \mathbb{Z}$, we map it so that $x \in [0, 1] \subset \mathbb{R}$.
+        \end{enumerate}
+
+        To further improve performance, we let our agent learn from a set of past frames instead of using only the current one. The number of past frames is denoted as $q$.
+
+        \subsection{Neural Network}
+
+        Our neural network architecture has two main parts: convolution-based learning and linear learning. \autoref{fig:gen_nn_arch} presents a simplified version of our architecture.
+
+        \begin{figure}[h]
+            \centering
+            \begin{tikzpicture}[
+                node distance=0.8cm,
+                start chain=going right,
+                box/.style={
+                    draw,
+                    rectangle,
+                    minimum height=2em,
+                    minimum width=2.5em,
+                    align=center,
+                    on chain,
+                    join=by arrow
+                    },
+                    arrow/.style={-Stealth, thick},
+                    every join/.style={arrow}
+                ]
+                  
+                    % Input Place holder
+                    \node[on chain] (input) {Input};
+                  
+                    % Layer 1
+                    \node[box, fill=blue!20] (conv1) {Convolution};
+                    \node[box, fill=gray!20] (relu1) {ReLU};
+                  
+                    % Flatten & Linear 1
+                    % \node[box, dashed] (flat) {Flatten};
+                    \node[box, fill=green!20] (fc1) {Linear};
+                  
+                    % Output
+                    \node[box, draw=none] (out) {Out};
+            \end{tikzpicture}
+            \caption{Simplified network architecture}
+            \label{fig:gen_nn_arch}
+        \end{figure}
+
+        The convolution part is presented in \autoref{fig:conv_arch}, where $q$ is the number of frames presented in \autoref{sec:pre_proc}, \texttt{k} is the kernel size, and \texttt{s} represents the stride (the number of pixels the kernel is moved at once). A padding of 0 was used for all convolutional layers.
+
+        \begin{figure}[h]
+            \centering
+            \begin{tikzpicture}[
+                node distance=0.8cm,
+                start chain=going right,
+                box/.style={
+                    draw,
+                    rectangle,
+                    minimum height=2em,
+                    minimum width=2.5em,
+                    align=center,
+                    on chain,
+                    join=by arrow
+                    },
+                    arrow/.style={-Stealth, thick},
+                    every join/.style={arrow}
+                ]
+                  
+                    % Input Place holder
+                    \node[on chain] (input) {Input};
+                  
+                    % Layer 1
+                    \node[box, fill=blue!20] (conv1) {
+                        $\begin{aligned}
+                            \texttt{in}&: q \\
+                            \texttt{out}&: 32 \\ 
+                            \texttt{k}&: 8 \\
+                            \texttt{s}&: 4
+                        \end{aligned}$
+                    };
+                    \node[box, fill=gray!20] (relu1) {ReLU};
+
+                    \node[box, fill=blue!20] (conv2) {
+                        $\begin{aligned}
+                            \texttt{in}&: 32 \\
+                            \texttt{out}&: 64 \\ 
+                            \texttt{k}&: 4 \\
+                            \texttt{s}&: 2
+                        \end{aligned}$
+                    };
+                    \node[box, fill=gray!20] (relu2) {ReLU};
+
+                    \node[box, fill=blue!20] (conv3) {
+                        $\begin{aligned}
+                            \texttt{in}&: 64 \\
+                            \texttt{out}&: 64 \\ 
+                            \texttt{k}&: 3 \\
+                            \texttt{s}&: 1
+                        \end{aligned}$
+                    };
+                    % Output
+                    \node[box, draw=none] (out) {Out};
+
+
+                    \node[draw, dotted, thick, fit=(conv1)(relu1)(conv2)(relu2)(conv3), inner sep=0.3cm] {};
+            \end{tikzpicture}
+            \caption{Convolution architecture}
+            \label{fig:conv_arch}
+        \end{figure}
+
+        The linear part is presented in \autoref{fig:lin_arch}. The input of the first layer is calculated as $64 \times 7 \times 7$. This is because each convolutional layer outputs an $[\texttt{out},f,f]$ tensor, where $f$ is the size of the feature detected over one dimension. The number $f = (\texttt{in\_f} - \texttt{kernel\_size}) / \texttt{stride} + 1$.
+
+        \begin{figure}[h]
+            \centering
+            \begin{tikzpicture}[
+                node distance=0.8cm,
+                start chain=going right,
+                box/.style={
+                    draw,
+                    rectangle,
+                    minimum height=2em,
+                    minimum width=2.5em,
+                    align=center,
+                    on chain,
+                    join=by arrow
+                    },
+                    arrow/.style={-Stealth, thick},
+                    every join/.style={arrow}
+                ]
+                  
+                
+                    % Input Place holder
+                    \node[on chain] (input) {Input};
+                
+                    \node[box, dashed] (flat) {Flatten};
+                  
+                    \node[box, fill=green!20] (fc1) {
+                        $\begin{aligned}
+                            \texttt{in}&: 3136 \\
+                            \texttt{out}&: 512
+                        \end{aligned}$
+                    };
+                    \node[box, fill=gray!20] (relu1) {ReLU};
+
+                    \node[box, fill=green!20] (fc2) {
+                        $\begin{aligned}
+                            \texttt{in}&: 512 \\
+                            \texttt{out}&: 2
+                        \end{aligned}$
+                    };
+                    % Output
+                    \node[box, draw=none] (out) {Out};
+
+
+                    \node[draw, dotted, thick, fit=(flat)(fc1)(relu1)(fc2), inner sep=0.3cm] {};
+            \end{tikzpicture}
+            \caption{Linear architecture}
+            \label{fig:lin_arch}
+        \end{figure}
+
+        The weights were initialized using Kaiming initialization with fan-out mode and ReLU as its nonlinearity.
+
+        Finally, Adam was chosen as our optimizer with the learning rate $\eta$, and gradient clipping set to $\Delta_{clipp}$.
+
+        \subsection{Q-Learning}
+
+        The agent is implemented using a Deep Q-Network (DQN) architecture augmented with Experience Replay and a Target Network to ensure training stability. The system operates in two phases: an initial observation phase and a training phase.
+
+        At each time $t$, the replay buffer stores tuples of type $(state_t, action_t, reward_t, state_{t+1}, done_t)$. At each access of the replay buffer, a sample of $size_{batch}$ is randomly selected.
+
+        The target network ($\theta^-$) is important for separating the estimation of the current Q-values and the target Q-values, thereby preventing a moving target and stabilizing our model. The target network has two different update strategies that work together to improve the performance of our model:
+
+        \begin{itemize}
+            \item \textbf{Hard update}: The target network is replaced by the current main network after every $k$ completed training episodes.
+            \item \textbf{Soft update}: The target network is updated after each environment step during training using the formula $\theta^- = \tau \cdot \theta + (1 - \tau) \cdot \theta^-$.
+        \end{itemize}
+
+        In the observation phase, the agent tries to win by playing random moves. This is important because, in this step, we are filling the replay buffer to speed up the training phase, where the agent should not be concerned with the initial state of the replay buffer.
+
+        In the training phase, our agent tries to win by selecting the best action based on past experiences. This is done through combining several strategies like greedy exploration and optimizers. 
+
+        The greedy (or $\epsilon$-greedy) exploration is based on a random choice. If a randomly generated number is less than or equal to $\epsilon$, then we perform a random action; otherwise, we select the action that maximizes the gain (or minimizes the loss). In order to have variation in our training, $\epsilon$ will have a linear decay rate from $\epsilon_{max}$ to $\epsilon_{min}$ over a number of $steps_{\epsilon}$, where a step represents a frame in our simulation.
+
+        The target Q-value is calculated following \autoref{eq:target_value}, where $\gamma$ represents the discount factor. The error is calculated as $\delta_t = Q(state_t, action_t; \theta) - y_t$ and the loss as presented in \autoref{eq:loss}.
+
+        \begin{equation}
+            y_t = reward_t + (1 - done_t) \cdot \gamma \cdot \max_{action'} Q(state'_t, action'; \theta^{-})
+            \label{eq:target_value}
+        \end{equation}
+      
+        \begin{equation}
+            \mathcal{L}(\delta) = 
+            \begin{cases}
+            \frac{1}{2}\delta^2 & |\delta| < 1 \\
+            |\delta| - \frac{1}{2} & \text{otherwise}
+            \end{cases}
+            \label{eq:loss}
+        \end{equation}
+
+        Algorithm \ref{alg:dqn_train} presents simplified pseudocode for the training phase of our agent.
+
+        \begin{algorithm}
+            \begin{algorithmic}[1]
+                \State Init replay buffer, Q-network and Q-target-network
+                \For{epoch $= 1$ \textbf{to} $N$}
+                    \State Reset environment and pre-processing
+                    \While{not done}
+                        \State Select action ($\epsilon$-greedy)
+                        \State Execute action, observe reward and go to next state
+                        \State Append previous state to replay buffer
+                        \State Sample batch, calculate loss, update weights
+                        \State Run soft update on target network
+                    \EndWhile
+                    \If{epoch \% 10 == 0}
+                        \State Run hard update on target network
+                    \EndIf
+                \EndFor
+            \end{algorithmic}
+            \caption{DQN training}
+            \label{alg:dqn_train}
+        \end{algorithm}
+
+    \section{Experiment Setup}
+
+        In \autoref{tab:param_val}, we present the values used to perform the training process of our agent. Both the observation and training phases ran for 1000 epochs each, concluding with a testing phase of 30 epochs where an average of 300 pipes was recorded, with best runs reaching 700.
+      
+        \begin{table}[h]
+            \centering
+            \begin{tabular}{c|c}
+                \textbf{Parameter} & \textbf{Value} \\ \hline
+                $w \times h$ & $84 \times 84$ \\
+                $q$ & 5 \\
+                $k$ & 10 \\
+                $size_{batch}$ & 32 \\
+                $\tau$ & 0.005\\
+                $\epsilon_{max}$ & 0.1 \\
+                $\epsilon_{min}$ & 0.001 \\
+                $steps_\epsilon$ & 50 000 \\
+                $\eta$ & 0.00025 \\
+                $\Delta_{clipp}$ & 10 \\
+                $\gamma$ & 0.99 \\
+            \end{tabular}
+            \caption{Parameter values}
+            \label{tab:param_val}
+        \end{table}
+          
+    \section{Implementation versions}
+      
+        While working on the current implementation, several modifications and improvements were made, alongside modifications that did not work well. In this section, we explore what worked, what did not, and some of the pitfalls we encountered.
+
+        \subsection{Comparison}
+            During the development of this project, two main models were implemented and compared. The main differences between these can be found in \autoref{tab:model_comp}.
+
+            \begin{table}[h]
+            \centering
+            \small
+            \begin{tabular}{lcc}
+                \textbf{Parameter} & \textbf{Configuration A (final)} & \textbf{Configuration B (alternative)} \\ \hline
+                $q$ & 5 & 4 \\
+                $\epsilon_{\text{max}}$ / $\epsilon_{\text{min}}$ & 0.1 / 0.001 & 1.0 / 0.05 \\
+                Warmup epsilon & -- & 5.000 steps \\
+                Decay epsilon & 50.000 steps & 200.000 steps \\
+                $\eta$ & 0.00025 & 0.0001 \\
+                $size_{batch}$ & 32 & 64 \\
+                $\Delta_{clipp}$ & 10.0 & 1.0 \\
+                Target update & soft + hard & hard at 100 steps \\
+                Learning & at each frame & at every 4th frame \\
+                DQN type & Standard & Double DQN \\
+                Random actions & Uniform & Weighted (3:1 for no-flap) \\
+                Weight init & Kaiming normal & Default PyTorch \\
+                Reward clipping & No & Yes ([-1, 1]) \\
+            \end{tabular}
+            \caption{Implementation comparison between different versions}
+            \label{tab:model_comp}
+            \end{table}
+
+        \subsection{Other attempts}
+        During development, multiple configurations and features were tested. Below is a summary of what we tried and the results we obtained.
+
+        \begin{itemize}
+            \item \textbf{Image pre-processing}
+            \begin{itemize}
+                \item Thresholding -- high computational cost, no improvement.
+                \item Morphological operations -- high computational cost, no improvement.
+                \item Frame skipping -- unstable agent, misses critical jump frames.
+            \end{itemize}
+            \item \textbf{Hyperparameters}
+            \begin{itemize}
+                \item $\epsilon_{max} = 1$ -- slow convergence, excessive exploration.
+                \item $\eta = 0.0001$ -- slow learning, requires more epochs to learn.
+                \item $batch_{size} = 64$ -- trade-off between stability and learning speed.
+            \end{itemize}
+            \item \textbf{Other strategies}
+            \begin{itemize}
+                \item No Soft Update -- inconsistent transitions into target values.
+                \item Reward clipping -- information loss regarding reward magnitude.
+            \end{itemize}
+        \end{itemize}
+  \section{Conclusion and Future Work}
+
+        In this project, we successfully implemented a Deep Q-Network (DQN) agent capable of playing Flappy Bird using only visual input. By processing raw image frames and utilizing a standard convolutional architecture, the agent learned to detect obstacles and time its jumps effectively.
+
+        For future work, several simple improvements could be explored to further enhance the agent's performance:
+
+        \begin{itemize}
+            \item \textbf{Extended Training:} Running the training phase for more epochs could allow the agent to refine its strategy for difficult pipe configurations that appear rarely.
+            \item \textbf{Reward Shaping:} Adjusting the penalties for dying or the rewards for passing pipes could encourage the agent to play more safely or discover new strategies.
+            \item \textbf{Generalization:} Testing the agent on environments with different background colors or pipe textures to see if it can adapt to visual changes without retraining.
+        \end{itemize}
+\end{document}

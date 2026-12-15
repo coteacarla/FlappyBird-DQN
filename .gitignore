@@ -1,0 +1,14 @@
+# LaTeX build files
+/main.aux
+/main.log
+/main.out
+
+# Local training and notebook output
+/states/
+/flappy-fii/
+/.venv/
+.ipynb_checkpoints/
+__pycache__/
+
+# Windows folder metadata
+desktop.ini
